@@ -80,8 +80,8 @@ Windows에서는 `./gradlew` 대신 `gradlew.bat` 을 사용합니다.
 | 항목 | 내용 |
 |---|---|
 | 위치 | `docs.root` (기본 `./docs`, 서버 실행 위치 기준). git 에 올리지 않음 |
-| 구조 | `docs/{section}/{topic}/{slug}.md` 예) `docs/isec/02-vulnerability/01-web-application.md` |
-| 정보보안기사 항목 폴더 | `01-system-network`, `02-vulnerability`, `03-log-response`, `04-risk-management`, `05-trends` (항목 번호 + 프론트 `curriculum.js` 의 항목 id) |
+| 구조 | `docs/{section}/{topic}/{slug}.md` 예) `docs/isec/03-vulnerability/01-web-application.md` |
+| 정보보안기사 항목 폴더 | `01-general`, `02-system-network`, `03-vulnerability`, `04-log-response`, `05-risk-management`, `06-trends` (항목 번호 + 프론트 `curriculum.js` 의 항목 id) |
 | 이름 규칙 | 폴더·파일 이름은 영문 소문자·숫자·하이픈만 (예: `01-web-application`). 목록은 파일 이름 순이므로 앞에 번호를 붙임 |
 | 제목 | 파일의 첫 `# 제목` 줄 (없으면 파일 이름) |
 | 수식 | LaTeX 문법. 문장 안은 `$2^n$`, 별도 줄은 `$$ ... $$` (프론트에서 KaTeX 로 표시) |
