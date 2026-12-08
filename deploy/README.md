@@ -73,6 +73,14 @@ sudo docker build -t sec-lab-ubuntu:1.2 .
 | 사설망 `10/8`, `172.16/12`, `192.168/16`, `100.64/10` (`BLOCK_PRIVATE=1`) | VCN 안의 다른 서버, Tailscale 망의 다른 기기 |
 | Docker 로 공개한 `PRIVATE_PORTS`(기본 5432)를 `tailscale0` 밖에서 접속 | 회원 DB 는 Tailscale 에서만 접속 (`ISELM1-PRIVATE`, DNAT 뒤에도 원래 포트로 거름) |
 
+외부 공격·스팸 경유지로 쓰이지 않게 나가는 양도 제한합니다(컨테이너 IP 별, 빈 값이면 끔). 걸린 패킷은 `ISELM1-LAB-LIMIT` 체인에서 분당 6줄까지 커널 로그(`journalctl -k | grep ISELM1-LAB-LIMIT`)를 남기고 버립니다.
+
+| 제한 | 기본값 | 이유 |
+|---|---|---|
+| 메일 발송 포트 `SMTP_PORTS` | `25,465,587` 차단 | 스팸 발송 → 서버 IP 차단·신고 |
+| 새 연결 `NEW_CONN_RATE` / `NEW_CONN_BURST` | 20/s, 순간 100 | 대량 스캔·연결 폭주 (nmap 은 느려지지만 동작, DNS 는 제외) |
+| 나가는 패킷 `PPS_RATE` / `PPS_BURST` | 2000/s, 순간 4000 | UDP·ICMP 폭주 (이미 맺은 연결 포함) |
+
 - Tailscale 은 FORWARD 맨 앞의 `ts-forward` 에서 `tailscale0` 로 나가는 트래픽을 먼저 허용합니다. 그래서 `100.64.0.0/10` 은 그보다 앞서 처리되는 `mangle PREROUTING`(`ISELM1-LAB-PRE`)에서 버립니다.
 
 ### 적용
@@ -112,6 +120,8 @@ sudo iptables -t mangle -S PREROUTING | head -2   # -i docker0 -j ISELM1-LAB-PRE
 | `dig example.com` / `ping -c 2 8.8.8.8` / `curl -I http://example.com` | 정상 |
 | `nmap -Pn -p 80,443 scanme.nmap.org` | 정상 |
 | `ssh 172.17.0.1` (호스트) | 실패 |
+| `curl -m 5 telnet://smtp.gmail.com:587` | 실패 (exit 7) |
+| 1초 timeout 소켓으로 같은 주소에 200번 연결 | 앞 100번 뒤로 일부 실패, `ISELM1-LAB-LIMIT` 로그 |
 
 - 다른 서비스 컨테이너가 기본 브리지(`docker0`)에서 서로 통신해야 하면 `ISOLATE_CONTAINERS=0` 으로 실행합니다. 서비스 파일에서는 `[Service]` 에 `Environment=ISOLATE_CONTAINERS=0` 을 추가합니다.
 - 컨테이너의 DNS 서버가 다르면(`docker run --rm sec-lab-ubuntu:1.2 cat /etc/resolv.conf`) `DNS_SERVER` 로 지정합니다.
@@ -182,6 +192,18 @@ lab.docker.cert-path=C:/Users/<사용자>/.docker/iselm1
 | 학습 문서 `docs/` (`.obsidian` 제외) | `/opt/iselm1/backend/docs/` |
 | 프론트 (`VITE_API_BASE_URL=https://www.<도메인> npm run build`) | `/var/www/iselm1/` |
 | `nginx/iselm1-http.conf.example` → 인증서 발급 후 `nginx/iselm1.conf.example` | `/etc/nginx/sites-available/iselm1.conf` (+ `sites-enabled` 링크, `default` 링크 제거) |
+
+`iselm1.conf.example` 의 보안 설정 (파일 맨 위 주석에 자세히):
+
+| 항목 | 내용 |
+|---|---|
+| 버전 숨김 | 모든 server 에 `server_tokens off` |
+| IP 별 요청 제한 | 로그인·인증번호 확인·구글 로그인 30/분(순간 30), 가입·인증 메일 3/분(순간 20), 실습 WebSocket 30/분(순간 20, 동시 20), REST 20/초(순간 80). 넘으면 429 + `{"message"}` |
+| 정적 파일 헤더 | CSP(`script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self' wss://www.<도메인>`, `frame-ancestors 'none'`), X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS. API 는 Spring 이 붙임 |
+| 정보 노출 | `/assets/`·없는 빌드 파일은 404, IP·다른 이름으로 https 접속 시 TLS 거부(`ssl_reject_handshake`) |
+
+- 제한 값은 강의실 하나가 같은 공인 IP 로 접속해도 막히지 않게 잡았습니다. 봇 가입을 완전히 막으려면 CAPTCHA 가 필요합니다.
+- 서버 파일은 예시의 `example.com` 을 실제 도메인으로 바꾼 것입니다: `sed 's/example\.com/<도메인>/g' iselm1.conf.example`. 바꾸기 전에 `nginx -t` 로 확인합니다.
 
 ### 처음 설치
 

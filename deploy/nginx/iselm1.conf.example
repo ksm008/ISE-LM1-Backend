@@ -5,17 +5,33 @@
 #   - 백엔드:      lab.cors.allowed-origins=https://www.example.com, auth.frontend-url=https://www.example.com
 # example.com 을 실제 도메인으로 바꾼다. 인증서는 certbot(Let's Encrypt, webroot 방식)으로 두 이름을 함께 발급한다:
 #   certbot certonly --webroot -w /var/www/certbot -d www.example.com -d example.com
+#
+# 보안 설정
+#   - server_tokens off: 응답 헤더에 Nginx 버전을 싣지 않는다 (nginx.conf 의 http 블록 값과 겹치지 않게 server 마다 둔다)
+#   - IP 별 요청 제한(limit_req): 로그인·가입·인증번호 발송·실습 연결. 넘으면 429 + JSON {"message": ...}
+#     한 강의실이 같은 공인 IP(NAT)로 접속해도 막히지 않을 만큼 여유를 둔다. 봇 가입을 완전히 막으려면 CAPTCHA 가 필요하다.
+#   - 정적 파일(프론트) 보안 헤더: CSP, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS
+#     API 응답은 Spring Security 가 같은 헤더를 붙이므로 여기서는 붙이지 않는다 (중복 방지)
+#   - 도메인 없이 들어오는 요청: http 는 444, https 는 TLS 핸드셰이크 거부(ssl_reject_handshake)
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
     ''      close;
 }
 
+# ---- IP 별 요청 제한 구역 ----
+limit_req_zone $binary_remote_addr zone=iselm1_api:10m    rate=20r/s;  # REST 전체
+limit_req_zone $binary_remote_addr zone=iselm1_login:10m  rate=30r/m;  # 로그인·인증번호 확인·구글 로그인
+limit_req_zone $binary_remote_addr zone=iselm1_signup:10m rate=3r/m;   # 가입·인증번호 메일 발송
+limit_req_zone $binary_remote_addr zone=iselm1_ws:10m     rate=30r/m;  # 실습 터미널·캡처 연결
+limit_conn_zone $binary_remote_addr zone=iselm1_conn:10m;
+
 # 도메인 없이 들어오는 요청(IP 로 접속 등)은 응답하지 않는다
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
     server_name _;
+    server_tokens off;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -26,11 +42,21 @@ server {
     }
 }
 
+# https 도 도메인이 맞지 않으면(IP 로 접속, 다른 이름) 인증서를 보여 주지 않고 연결을 끊는다
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    server_tokens off;
+    ssl_reject_handshake on;
+}
+
 # http (두 이름 모두) → https://www
 server {
     listen 80;
     listen [::]:80;
     server_name www.example.com example.com;
+    server_tokens off;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -47,6 +73,7 @@ server {
     listen [::]:443 ssl;
     http2 on;
     server_name example.com;
+    server_tokens off;
 
     ssl_certificate     /etc/letsencrypt/live/www.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/www.example.com/privkey.pem;
@@ -59,30 +86,61 @@ server {
     listen [::]:443 ssl;
     http2 on;
     server_name www.example.com;
+    server_tokens off;
 
     ssl_certificate     /etc/letsencrypt/live/www.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/www.example.com/privkey.pem;
 
-    add_header Strict-Transport-Security "max-age=31536000" always;
     client_max_body_size 2m;
+
+    # 백엔드로 넘길 때 공통 헤더 (자기 proxy_set_header 가 있는 location 은 물려받지 않으므로 거기에 따로 적는다)
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # 요청 제한에 걸리면 429 + 프론트(api.js)가 읽는 JSON 메시지
+    limit_req_status 429;
+    limit_conn_status 429;
+    error_page 429 = @too_many_requests;
+
+    location @too_many_requests {
+        default_type application/json;
+        charset utf-8;
+        add_header Retry-After 60 always;
+        return 429 '{"message":"요청이 너무 많습니다. 잠시 후 다시 시도하세요."}';
+    }
 
     # ---- 프론트엔드 (SPA: 없는 경로는 index.html 로) ----
     root /var/www/iselm1;
     index index.html;
 
+    # 정적 파일 보안 헤더. add_header 는 location 에 하나라도 있으면 위쪽 것을 물려받지 않으므로 두 곳에 같이 적는다.
+    # CSP: sql.js(SQL 인젝션 실습)는 WebAssembly 라 'wasm-unsafe-eval', KaTeX·xterm 은 인라인 style 을 쓴다.
     location / {
         try_files $uri $uri/ /index.html;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' wss://www.example.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
     }
 
+    # 빌드 파일. 없는 파일·폴더 자체(/assets/)는 403 대신 404 (폴더가 있다는 것도 알리지 않는다)
     location /assets/ {
+        try_files $uri =404;
         expires 30d;
         add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
     }
 
     # ---- WebSocket: /ws/terminal, /ws/capture ----
     # 업그레이드 헤더를 넘기고, 읽기 제한을 실습 세션(10분)보다 길게 둔다.
     # 기본값(60초)이면 입력이 없는 동안 터미널이 끊긴다.
     location /ws/ {
+        limit_req zone=iselm1_ws burst=20 nodelay;
+        limit_conn iselm1_conn 20;
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -107,24 +165,34 @@ server {
 
     # ---- 구글 로그인 (OAuth2): 시작 /oauth2/authorization/google, 콜백 /login/oauth2/code/google ----
     location ^~ /oauth2/ {
+        limit_req zone=iselm1_login burst=30 nodelay;
         proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     location ^~ /login/oauth2/ {
+        limit_req zone=iselm1_login burst=30 nodelay;
         proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # ---- 회원: 비밀번호·인증번호 대입, 가입·메일 남용 방지 ----
+    location = /api/auth/login {
+        limit_req zone=iselm1_login burst=30 nodelay;
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location = /api/auth/email/verify {
+        limit_req zone=iselm1_login burst=30 nodelay;
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location ~ ^/api/auth/(signup|signup/google|email/send)$ {
+        limit_req zone=iselm1_signup burst=20 nodelay;
+        proxy_pass http://127.0.0.1:8080;
     }
 
     # ---- REST ----
     location /api/ {
+        limit_req zone=iselm1_api burst=80 nodelay;
         proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
