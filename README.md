@@ -144,7 +144,7 @@ lab.cors.allowed-origins=http://localhost:5173
 | GET | `/api/auth/me` | 로그인 상태 (`authenticated`, `username`, `email`, `role`, `active`, `googleLinked` 등). 로그인 전에도 200 |
 | GET | `/api/auth/config` | `{"googleEnabled":bool,"mailEnabled":bool}` |
 | GET | `/api/auth/csrf` | CSRF 토큰 발급 (쿠키 `XSRF-TOKEN` 설정) |
-| POST | `/api/auth/login` | `{"username","password"}`. 실패 401, 연속 5회 실패 시 5분 잠금 429 |
+| POST | `/api/auth/login` | `{"username","password"}`. 실패 401. 잠금 429: 같은 아이디+IP 5회 → 5분, 한 IP 에서 20회 → 15분, 한 아이디에 여러 IP 50회 → 5분 (`auth.login.*`) |
 | POST | `/api/auth/signup` | `{"username","password","email"}`. 가입 후 로그인(인증 전)되고 인증번호 메일 발송 |
 | POST | `/api/auth/email/send` | 인증번호 다시 보내기 (60초 대기, 429 + `retryAfterSeconds`) |
 | POST | `/api/auth/email/verify` | `{"code":"123456"}`. 10분 유효, 5회까지. 틀리면 400 + `remainingAttempts` |

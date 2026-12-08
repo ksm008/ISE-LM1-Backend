@@ -76,7 +76,8 @@ public class AuthController {
     public MeResponse login(@RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
         String username = body.username() == null ? "" : body.username().strip();
         String password = body.password() == null ? "" : body.password();
-        long locked = loginLimiter.lockedSeconds(username);
+        String ip = request.getRemoteAddr(); // Nginx 뒤에서는 X-Forwarded-For 의 실제 주소 (forward-headers-strategy)
+        long locked = loginLimiter.lockedSeconds(username, ip);
         if (locked > 0) {
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
                     "로그인 시도가 너무 많습니다. " + locked + "초 후에 다시 시도하세요.", Map.of("retryAfterSeconds", locked));
@@ -91,10 +92,10 @@ public class AuthController {
             matches = false;
         }
         if (!matches) {
-            loginLimiter.recordFailure(username);
+            loginLimiter.recordFailure(username, ip);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "아이디 또는 비밀번호가 올바르지 않습니다.");
         }
-        loginLimiter.recordSuccess(username);
+        loginLimiter.recordSuccess(username, ip);
         accountService.recordLogin(account.get().getId());
         sessionAuth.login(request, response, account.get());
         return MeResponse.of(account.get());

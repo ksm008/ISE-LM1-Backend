@@ -122,6 +122,12 @@ class AuthFlowTest {
         // 잠긴 동안에는 맞는 비밀번호도 거부
         mvc.perform(json(post("/api/auth/login").with(csrf()), "{\"username\":\"locktest\",\"password\":\"Passw0rd!\"}"))
                 .andExpect(status().isTooManyRequests());
+        // 잠금은 아이디 + IP 기준: 다른 IP(실제 주인)는 로그인할 수 있다
+        mvc.perform(json(post("/api/auth/login").with(csrf()).with(req -> {
+                    req.setRemoteAddr("192.0.2.10");
+                    return req;
+                }), "{\"username\":\"locktest\",\"password\":\"Passw0rd!\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

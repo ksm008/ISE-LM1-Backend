@@ -41,10 +41,18 @@ public record AuthProperties(
             @DefaultValue("5") int maxAttempts
     ) {}
 
-    /** 같은 아이디로 maxFailures 번 연속 실패하면 lockDuration 동안 로그인을 막는다 */
+    /**
+     * 로그인 실패 제한 (LoginAttemptLimiter).
+     * 아이디+IP maxFailures 번 → lockDuration, IP 전체 ipMaxFailures 번 → ipLockDuration,
+     * 아이디 전체 accountMaxFailures 번 → lockDuration. 실패 수는 첫 실패부터 window 동안 센다.
+     */
     public record Login(
             @DefaultValue("5") int maxFailures,
-            @DefaultValue("5m") Duration lockDuration
+            @DefaultValue("5m") Duration lockDuration,
+            @DefaultValue("20") int ipMaxFailures,
+            @DefaultValue("15m") Duration ipLockDuration,
+            @DefaultValue("50") int accountMaxFailures,
+            @DefaultValue("15m") Duration window
     ) {}
 
     private static boolean notBlank(String s) {
