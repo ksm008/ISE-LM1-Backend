@@ -131,7 +131,9 @@ sudo iptables -t mangle -S PREROUTING | head -2   # -i docker0 -j ISELM1-LAB-PRE
 ## 2. Docker API TLS (2375 → 2376)
 
 인증 없는 `2375` 는 접근할 수 있는 누구에게나 서버 root 권한을 줍니다. TLS 클라이언트 인증서가 있는 백엔드만 접속하게 바꿉니다.
-(이 서버는 2026-12-08 적용 완료: 2376 은 `tailscale0` 에서만 허용, 배포 백엔드는 unix 소켓이라 영향 없음, 개발 PC 백엔드만 인증서로 접속)
+(이 서버는 2026-12-08 적용 완료: 2376 은 `tailscale0` 와 로컬에서만, 배포 백엔드는 `tcp://127.0.0.1:2376` + `/opt/iselm1/backend/docker-certs`(iselm1 600), 개발 PC 백엔드는 Tailscale 주소로 접속)
+
+> **주의**: 배포 백엔드에 `unix:///var/run/docker.sock` 를 지정해도 실제로는 `tcp localhost:2375` 로 붙는다(Spring Boot 의 httpclient5 5.6 + docker-java 3.3.6). 2375 를 닫았을 때 사이트에서 "컨테이너 시작 실패"가 났던 원인이다. 같은 서버라도 TLS 로 붙는다.
 
 | 순서 | 위치 | 작업 |
 |---|---|---|
@@ -174,7 +176,7 @@ lab.docker.cert-path=C:/Users/<사용자>/.docker/iselm1
 ```
 브라우저 ──HTTPS──▶ Nginx(443) ─┬─ /                       → /var/www/iselm1 (프론트 dist)
                                 └─ /api /ws /oauth2 /login/oauth2 → 127.0.0.1:8080 (백엔드)
-백엔드 ─┬─ Docker   unix:///var/run/docker.sock
+백엔드 ─┬─ Docker   tcp://127.0.0.1:2376 (TLS)
         ├─ DB       127.0.0.1:5432
         └─ eBPF     127.0.0.1:9000
 ```

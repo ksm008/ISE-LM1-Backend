@@ -6,7 +6,12 @@
 lab.container.instance=prod
 
 # ---- 실습 서버 연결: 같은 서버 안 ----
-lab.docker.host=unix:///var/run/docker.sock
+# unix 소켓(unix:///var/run/docker.sock)은 쓰지 않는다: Spring Boot 가 올리는 httpclient5 5.6 에서 docker-java 3.3.6 의
+# unix 소켓 설정이 먹지 않아 tcp localhost:2375 로 붙는다(2375 를 닫으면 "Connect to unix://localhost:2375 failed").
+# 같은 서버라도 TLS 2376 + 클라이언트 인증서로 붙는다 (인증서 SAN 에 127.0.0.1 포함, deploy/docker-tls)
+lab.docker.host=tcp://127.0.0.1:2376
+lab.docker.tls-verify=true
+lab.docker.cert-path=/opt/iselm1/backend/docker-certs
 lab.ebpf.agent-url=http://127.0.0.1:9000
 
 # ---- 사이트 주소 ----
