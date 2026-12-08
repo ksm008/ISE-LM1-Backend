@@ -126,6 +126,12 @@ def main():
     os.makedirs(out_dir, mode=0o755, exist_ok=True)
 
     token = access_token(key_file)
+    # 공유되지 않은 폴더는 목록이 오류 없이 비어 보이므로 먼저 폴더에 접근되는지 확인한다
+    try:
+        http(f"{API}/files/{folder}?supportsAllDrives=true&fields=id",
+             headers={"Authorization": f"Bearer {token}"})
+    except SystemExit as e:
+        raise SystemExit(f"폴더에 접근할 수 없음(서비스 계정 이메일에 폴더를 공유했는지 확인): {e}")
     wanted = {}
     for f in list_files(token, folder):
         m = NAME.match(f["name"])
