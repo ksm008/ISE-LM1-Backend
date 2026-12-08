@@ -131,45 +131,40 @@ sudo iptables -t mangle -S PREROUTING | head -2   # -i docker0 -j ISELM1-LAB-PRE
 ## 2. Docker API TLS (2375 → 2376)
 
 인증 없는 `2375` 는 접근할 수 있는 누구에게나 서버 root 권한을 줍니다. TLS 클라이언트 인증서가 있는 백엔드만 접속하게 바꿉니다.
-Docker 를 재시작하면 실행 중인 실습 컨테이너가 종료되므로 실습이 없을 때 진행합니다.
+(이 서버는 2026-12-08 적용 완료: 2376 은 `tailscale0` 에서만 허용, 배포 백엔드는 unix 소켓이라 영향 없음, 개발 PC 백엔드만 인증서로 접속)
 
 | 순서 | 위치 | 작업 |
 |---|---|---|
-| 1 | 실습 서버 | `./gen-certs.sh <서버 주소>` 로 인증서 생성 (백엔드가 접속하는 공인 IP 또는 도메인) |
-| 2 | 실습 서버 | `sudo install -d -m 0700 /etc/docker/tls && sudo cp docker-tls/server/* /etc/docker/tls/` |
-| 3 | 백엔드 PC | `docker-tls/client/` 의 `ca.pem`, `cert.pem`, `key.pem` 을 복사 (예: `C:/Users/<사용자>/.docker/iselm1/`). git 저장소 안에 두지 않습니다 |
-| 4 | 실습 서버 | 기존 2375 설정 확인: `systemctl cat docker`, `cat /etc/docker/daemon.json`. `-H tcp://...:2375` 나 `"hosts"` 를 지웁니다 |
+| 0 | 실습 서버 | `/etc/docker/daemon.json` 에 `{"live-restore": true}` → `sudo systemctl reload docker` (재시작 없이 적용). 이후 Docker 를 재시작해도 회원 DB·실습 컨테이너가 꺼지지 않음 |
+| 1 | 실습 서버 | `./gen-certs.sh <서버 주소> ~/iselm1-docker-tls` 로 인증서 생성. 서버 주소 = 백엔드가 접속하는 주소(Tailscale IP 등, 인증서 SAN 에 들어감). `ca-key.pem` 은 서버에만 둠 |
+| 2 | 실습 서버 | `sudo install -d -m 0700 /etc/docker/tls && sudo install -m 0400 ~/iselm1-docker-tls/server/* /etc/docker/tls/` |
+| 3 | 백엔드 PC | `client/` 의 `ca.pem`, `cert.pem`, `key.pem` 을 복사 (예: `C:/Users/<사용자>/.docker/iselm1/`). git 저장소 안에 두지 않습니다 |
+| 4 | 실습 서버 | 기존 2375 설정 확인: `systemctl cat docker`, `cat /etc/docker/daemon.json`. 이 서버는 패키지 유닛 `/usr/lib/systemd/system/docker.service` 의 ExecStart 에 직접 `-H tcp://0.0.0.0:2375` 가 있었고, override 가 ExecStart 를 통째로 바꾼다 |
 | 5 | 실습 서버 | `override.conf` 를 `/etc/systemd/system/docker.service.d/override.conf` 로 복사 → `sudo systemctl daemon-reload && sudo systemctl restart docker` |
-| 6 | 실습 서버 | 확인: `docker --tlsverify --tlscacert=/etc/docker/tls/ca.pem --tlscert=<client>/cert.pem --tlskey=<client>/key.pem -H tcp://127.0.0.1:2376 version` |
-| 7 | 실습 서버 | 호스트 방화벽에서 2376 허용, 2375 규칙 제거 (아래) |
-| 8 | OCI 콘솔 | 보안 목록에서 2375 규칙 삭제, 2376 을 백엔드 IP(`/32`)에서만 허용 (아래) |
+| 6 | 실습 서버 | 확인: `sudo curl --cacert C/ca.pem --cert C/cert.pem --key C/key.pem https://127.0.0.1:2376/version`(C = client 폴더) 200, 인증서 없이 실패, `2375` 연결 거부 |
+| 7 | 실습 서버 | 호스트 방화벽: 2376 허용 규칙 추가, 2375 규칙 제거 (아래) |
+| 8 | OCI 콘솔 | 공인 IP 로 접속하는 경우에만: 보안 목록에서 2375 삭제, 2376 을 백엔드 IP(`/32`)에서만 허용. Tailscale 로만 접속하면 필요 없음 |
 | 9 | 백엔드 PC | `application-local.properties` 수정 (아래) 후 백엔드 재시작, `GET /api/docker/health` 가 `UP` 인지 확인 |
 
-호스트 방화벽 (OCI Ubuntu 이미지는 `/etc/iptables/rules.v4` 로 INPUT 을 관리합니다):
+호스트 방화벽 (OCI Ubuntu 이미지는 `/etc/iptables/rules.v4` 로 INPUT 을 관리합니다. 이 서버는 Tailscale 에서만 허용):
 
 ```bash
-sudo iptables -S INPUT | grep -E '2375|2376'                        # 기존 규칙 확인
-sudo iptables -I INPUT -p tcp -m state --state NEW --dport 2376 -j ACCEPT
-sudo iptables -D INPUT -p tcp -m state --state NEW --dport 2375 -j ACCEPT   # 기존 규칙과 같은 형태로 삭제
-# 영구 저장: /etc/iptables/rules.v4 에서 2375 줄을 2376 으로 바꾼다 (netfilter-persistent save 는 쓰지 않는다)
+sudo iptables -S INPUT | grep -E '2375|2376'                                        # 기존 규칙 확인
+sudo iptables -I INPUT 4 -i tailscale0 -p tcp -m tcp --dport 2376 -j ACCEPT
+sudo iptables -D INPUT -i tailscale0 -p tcp -m tcp --dport 2375 -j ACCEPT           # 기존 규칙과 같은 형태로 삭제
+sudo sed -i 's/--dport 2375 -j ACCEPT/--dport 2376 -j ACCEPT/' /etc/iptables/rules.v4  # 영구 저장 (netfilter-persistent save 는 쓰지 않는다)
 ```
 
-OCI 콘솔: **네트워킹 → 가상 클라우드 네트워크 → (VCN) → 보안 목록(또는 NSG) → 수신 규칙**
-
-| 작업 | 소스 CIDR | 프로토콜 | 대상 포트 |
-|---|---|---|---|
-| 삭제 | (기존 2375 규칙) | TCP | 2375 |
-| 추가 | `<백엔드 공인 IP>/32` | TCP | 2376 |
-
-- 백엔드 PC 의 공인 IP 가 바뀌면 접속이 막힙니다. TLS 로 인증하므로 소스를 넓혀도 인증서 없는 접속은 거부되지만, 가능한 한 좁게 둡니다.
-
-`application-local.properties`:
+`application-local.properties` (개발 PC):
 
 ```properties
 lab.docker.host=tcp://<서버 주소>:2376
 lab.docker.tls-verify=true
 lab.docker.cert-path=C:/Users/<사용자>/.docker/iselm1
 ```
+
+- Windows 의 `curl`(Schannel)은 PEM 클라이언트 인증서를 못 읽습니다. PC 에서 확인할 때는 Git Bash `openssl s_client -connect <서버>:2376 -CAfile ca.pem -cert cert.pem -key key.pem` 에 `GET /version HTTP/1.0` 을 보냅니다.
+- 인증서 유효 기간은 825일입니다(`DAYS`). 만료 전에 같은 CA 로 다시 발급하거나 1번부터 다시 합니다.
 
 ## 3. 배포 (Nginx + HTTPS)
 

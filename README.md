@@ -272,7 +272,7 @@ src/main/resources/
 | Docker API TLS | 인증 없는 `2375` 대신 TLS 클라이언트 인증(`2376`). 인증서 생성 스크립트와 dockerd 설정 | `deploy/docker-tls/` |
 | Nginx + HTTPS | 프론트·백엔드를 한 도메인으로, WebSocket 업그레이드·긴 타임아웃, SSE 버퍼링 끄기, IP 별 요청 제한(429), 보안 헤더(CSP 등), 버전 숨김 | `deploy/nginx/` |
 
-- **Docker API 보안**: 인증 없는 `2375` 포트를 열어 두면, 그 포트에 접근할 수 있는 누구나 실습 서버의 root 권한을 얻을 수 있습니다. `deploy/docker-tls/` 로 TLS(`2376`)를 설정하고 `lab.docker.tls-verify=true`, `lab.docker.cert-path` 를 지정합니다.
+- **Docker API 보안**: 인증 없는 `2375` 포트를 열어 두면, 그 포트에 접근할 수 있는 누구나 실습 서버의 root 권한을 얻을 수 있습니다. `deploy/docker-tls/` 로 TLS(`2376`)를 설정하고 `lab.docker.tls-verify=true`, `lab.docker.cert-path` 를 지정합니다(실습 서버는 적용 완료, 배포 백엔드는 unix 소켓 사용).
 - **패키지 설치 차단의 한계**: 실습 사용자는 `sudo` 로 root 가 될 수 있고 컨테이너는 인터넷에 접근할 수 있습니다. `apt` 와 다운로드 방법을 지워 apt 설치는 막지만, root 가 `curl` 등으로 파일을 직접 받아 실행하는 것까지 막지는 못합니다. 인터넷을 쓰는 실습 도구(nmap 등)를 유지하는 한 다운로드 자체는 막을 수 없습니다.
 - 리버스 프록시 뒤에 둘 경우 WebSocket(`/ws/`) 업그레이드 헤더를 전달하고 읽기 제한을 실습 세션보다 길게, SSE(`/api/logs`)는 버퍼링하지 않도록 설정합니다 (`deploy/nginx/iselm1.conf.example`).
 - 현재 사용자 인증은 없습니다. 허용 Origin 검사는 브라우저 요청만 막을 수 있으므로, 공개 배포 시에는 로그인 등 인증을 추가하는 것을 권장합니다.
