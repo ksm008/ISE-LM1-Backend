@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""주간 보안 동향 동기화: 구글 드라이브 폴더의 마크다운을 학습 문서 폴더로 받아 온다.
+r"""주간 보안 동향 동기화: 구글 드라이브 폴더의 마크다운을 학습 문서 폴더로 받아 온다.
 
 드라이브 파일  YYYY-MM-DD-N-최신-보안기술-동향.md  →  {OUT_DIR}/YYYY-MM-DD-N.md
 (문서 API 의 이름 규칙이 [a-z0-9-] 라서 한글 부분은 떼어 낸다. 제목은 문서의 첫 "# " 줄)
@@ -9,6 +9,7 @@
 - 바뀐 파일만 받는다(md5 비교). 드라이브에서 지운 문서는 여기서도 지운다
   (단, 목록이 비어 있으면 설정 오류일 수 있어 아무것도 지우지 않는다).
 - 구글 문서(Google Docs)로 만들어진 경우에도 마크다운으로 내보내 받는다.
+- 마크다운 기호가 모두 이스케이프된 문서(\# 제목, \*\*굵게\*\*, \[링크\](...))는 기호를 되살려 저장한다.
 
 설정(환경 변수, systemd EnvironmentFile=/etc/iselm1-weekly.env):
   GOOGLE_KEY_FILE   서비스 계정 키 파일 (권한 600, git 에 올리지 않음)
@@ -16,7 +17,6 @@
   OUT_DIR           저장 폴더 (기본 /opt/iselm1/backend/docs/weekly/security)
 """
 import base64
-import hashlib
 import json
 import os
 import re
@@ -33,6 +33,21 @@ API = "https://www.googleapis.com/drive/v3"
 NAME = re.compile(r"^(\d{4}-\d{2}-\d{2}-\d{1,3})-.*\.md$")
 GOOGLE_DOC = "application/vnd.google-apps.document"
 MAX_BYTES = 2 * 1024 * 1024
+STATE = ".drive-md5.json"  # 드라이브 원본 md5 (저장본은 고쳐 쓰므로 md5 가 다르다). .md 가 아니라 문서 API 에는 안 보인다
+
+# 줄 맨 앞이 이스케이프된 제목·목록·구분선·인용이면 "기호가 전부 이스케이프된 문서" 로 본다
+OVER_ESCAPED = re.compile(r"^\\(#|-|\*|>)", re.M)
+# 되살릴 기호. ~ (취소선), $ (수식), | (표), < (HTML), \ 는 그대로 둔다
+UNESCAPE = re.compile(r"\\([#*_\-+.!\[\](){}`>:=])")
+
+
+def normalize(data):
+    text = data.decode("utf-8")
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    if OVER_ESCAPED.search(text):
+        text = UNESCAPE.sub(r"\1", text)
+    return text.encode("utf-8")
 
 
 def log(msg):
@@ -112,11 +127,6 @@ def download(token, f):
     return data
 
 
-def md5(path):
-    with open(path, "rb") as f:
-        return hashlib.md5(f.read()).hexdigest()
-
-
 def main():
     key_file = os.environ.get("GOOGLE_KEY_FILE")
     folder = os.environ.get("DRIVE_FOLDER_ID", "")
@@ -143,16 +153,24 @@ def main():
             continue
         wanted[slug] = f
 
+    state_path = os.path.join(out_dir, STATE)
+    try:
+        with open(state_path, encoding="utf-8") as sf:
+            state = json.load(sf)
+    except (OSError, ValueError):
+        state = {}
+
     changed = 0
     for slug, f in sorted(wanted.items()):
         path = os.path.join(out_dir, slug + ".md")
-        if f.get("md5Checksum") and os.path.exists(path) and md5(path) == f["md5Checksum"]:
+        if f.get("md5Checksum") and os.path.exists(path) and state.get(slug) == f["md5Checksum"]:
             continue
         try:
-            data = download(token, f)
+            data = normalize(download(token, f))
         except ValueError as e:
             log(f"건너뜀({e}): {f['name']}")
             continue
+        state[slug] = f.get("md5Checksum")
         if os.path.exists(path):
             with open(path, "rb") as old:
                 if old.read() == data:
@@ -164,6 +182,11 @@ def main():
         os.replace(tmp, path)
         changed += 1
         log(f"받음: {f['name']} → {slug}.md")
+
+    state = {k: v for k, v in state.items() if k in wanted}
+    with open(state_path + ".tmp", "w", encoding="utf-8") as sf:
+        json.dump(state, sf)
+    os.replace(state_path + ".tmp", state_path)
 
     removed = 0
     if wanted:
