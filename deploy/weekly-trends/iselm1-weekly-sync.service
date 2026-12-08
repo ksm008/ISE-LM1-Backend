@@ -1,0 +1,17 @@
+[Unit]
+Description=ISE-LM1 주간 보안 동향 동기화 (구글 드라이브 → 학습 문서)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=iselm1
+Group=iselm1
+EnvironmentFile=/etc/iselm1-weekly.env
+Environment=LANG=C.UTF-8
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/iselm1-weekly-sync.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/iselm1/backend/docs
+ProtectHome=yes

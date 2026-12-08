@@ -1,0 +1,12 @@
+[Unit]
+Description=ISE-LM1 주간 보안 동향 동기화 타이머
+
+[Timer]
+# 문서는 월요일 오전 8시쯤 만들어진다: 월요일 8~12시는 10분마다, 그 밖에는 매시 15분(나중에 고친 문서 반영)
+OnCalendar=Mon *-*-* 08..11:00/10:00 Asia/Seoul
+OnCalendar=*-*-* *:15:00 Asia/Seoul
+Persistent=true
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

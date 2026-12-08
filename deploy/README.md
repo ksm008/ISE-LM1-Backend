@@ -11,6 +11,7 @@
 | `docker-tls/` | Docker API TLS 인증서 생성 스크립트, dockerd 설정 | 실습 서버 + 백엔드 PC |
 | `app/` | 백엔드 systemd 서비스, 서버용 설정 예시 | 실습 서버(배포) |
 | `nginx/` | 프론트·백엔드를 한 도메인으로 묶는 Nginx 설정 (인증서 발급 전 HTTP / 발급 후 HTTPS) | 실습 서버(배포) |
+| `weekly-trends/` | 주간 보안 동향 동기화 (구글 드라이브 폴더 → `docs/weekly/security`) | 실습 서버(배포) |
 
 ## DB. 회원 DB (PostgreSQL)
 
@@ -249,6 +250,37 @@ backend/deploy/upload-docs.sh
 
 - `.obsidian`, `.trash` 는 빼고 올리고, 서버의 `docs/` 를 통째로 바꿉니다(이전 것은 `docs.prev`). 재시작은 필요 없습니다.
 - 서버 접속: `lab.docker.host` 와 같은 호스트(Tailscale), PuTTY `plink`/`pscp`, 키 `~/.ssh/iselm1_lab.ppk`(`ISELM1_SSH_KEY` 로 바꿀 수 있음).
+
+### 주간 보안 동향 (구글 드라이브 → 사이트)
+
+매주 월요일 오전 8시쯤 구글 드라이브 폴더에 `YYYY-MM-DD-N-최신-보안기술-동향.md` 가 만들어집니다. 서버 타이머가 이것을 `docs/weekly/security/YYYY-MM-DD-N.md` 로 받아 두고, 프론트 `/weekly` 가 최신 문서부터 보여 줍니다(재시작 필요 없음).
+
+| 항목 | 내용 |
+|---|---|
+| 스크립트 | `weekly-trends/iselm1-weekly-sync.py` → `/usr/local/sbin/` (Python 표준 라이브러리 + openssl, 설치할 패키지 없음) |
+| 타이머 | `iselm1-weekly-sync.timer`: 월요일 8~12시(한국 시간) 10분마다 + 매시 15분. 서비스는 `iselm1` 계정, 쓰기는 `docs/` 만 |
+| 인증 | 구글 클라우드 서비스 계정 키(JSON, drive.readonly). **키는 서버에만** 둡니다(`/opt/iselm1/weekly/`, iselm1 600) |
+| 설정 | `/etc/iselm1-weekly.env` (`iselm1-weekly.env.example`): `GOOGLE_KEY_FILE`, `DRIVE_FOLDER_ID`, `OUT_DIR` |
+| 동작 | 바뀐 파일만 받음(md5), 드라이브에서 지운 문서는 서버에서도 지움(목록이 비면 지우지 않음), 2MB 초과·UTF-8 아님은 건너뜀, 구글 문서 형식이면 마크다운으로 내보내 받음 |
+
+처음 설정:
+
+1. 구글 클라우드 콘솔: Google Drive API 사용 설정 → 서비스 계정 만들기(역할 없음) → 키 추가(JSON).
+2. 드라이브의 동향 폴더를 서비스 계정 이메일에 **뷰어**로 공유하고, 폴더 주소 `.../folders/<ID>` 의 ID 를 적어 둡니다.
+3. 서버:
+
+```bash
+sudo install -m 755 iselm1-weekly-sync.py /usr/local/sbin/
+sudo install -m 644 iselm1-weekly-sync.service iselm1-weekly-sync.timer /etc/systemd/system/
+sudo install -d -o iselm1 -g iselm1 -m 700 /opt/iselm1/weekly
+sudo install -o iselm1 -g iselm1 -m 600 service-account.json /opt/iselm1/weekly/   # 올린 뒤 원본은 지움
+sudo install -o root -g iselm1 -m 640 iselm1-weekly.env.example /etc/iselm1-weekly.env  # 폴더 ID 를 채움
+sudo systemctl daemon-reload
+sudo systemctl start iselm1-weekly-sync.service && journalctl -u iselm1-weekly-sync -n 20
+sudo systemctl enable --now iselm1-weekly-sync.timer
+```
+
+자동 배포는 이 스크립트를 교체하지 않습니다. 고치면 서버에 다시 올립니다.
 
 ### 수동 업데이트
 
