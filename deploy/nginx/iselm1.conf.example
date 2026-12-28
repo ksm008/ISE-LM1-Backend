@@ -135,6 +135,23 @@ server {
         add_header Strict-Transport-Security "max-age=31536000" always;
     }
 
+    # ---- 링크로만 공유하는 정적 페이지: /erviewer/ → /var/www/erviewer ----
+    # 자동 배포가 통째로 바꾸는 /var/www/iselm1 밖에 두고 직접 올린다. 검색에는 나오지 않게 한다.
+    # sha256 은 모든 페이지 <head> 의 테마 스크립트. 그 스크립트를 고치면 해시도 바꾼다.
+    location = /erviewer {
+        return 301 /erviewer/;
+    }
+
+    location /erviewer/ {
+        root /var/www;
+        try_files $uri $uri/ =404;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-Q4h6D3pEvRECQGbaUPX72SzaztAe1gO4whTijBpu59s='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'" always;
+        add_header X-Robots-Tag "noindex" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+    }
+
     # ---- WebSocket: /ws/terminal, /ws/capture ----
     # 업그레이드 헤더를 넘기고, 읽기 제한을 실습 세션(10분)보다 길게 둔다.
     # 기본값(60초)이면 입력이 없는 동안 터미널이 끊긴다.
